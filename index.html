@@ -1,0 +1,951 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>基估宝 - 基金实时估值</title>
+<style>
+  :root {
+    --bg: #0f172a;
+    --card: #1e293b;
+    --text: #e2e8f0;
+    --sub: #94a3b8;
+    --green: #22c55e;
+    --red: #ef4444;
+    --blue: #3b82f6;
+    --border: #334155;
+    --hover: #2d3a50;
+    --radius: 12px;
+  }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    min-height: 100vh;
+    padding-bottom: 80px;
+  }
+
+  /* ---- 顶栏 ---- */
+  header {
+    position: sticky; top:0; z-index:100;
+    background: rgba(15,23,42,0.85);
+    backdrop-filter: blur(20px);
+    border-bottom: 1px solid var(--border);
+    padding: 10px 16px;
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  header h1 {
+    font-size: 20px;
+    background: linear-gradient(135deg, #60a5fa, #a78bfa);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+  .header-actions { display: flex; gap: 8px; }
+  .btn-icon {
+    width: 36px; height: 36px;
+    border-radius: 50%;
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: var(--sub);
+    cursor: pointer;
+    font-size: 16px;
+    display: flex; align-items: center; justify-content: center;
+    transition: all 0.2s;
+  }
+  .btn-icon:hover { background: var(--hover); color: var(--text); }
+  .btn-icon.refreshing { animation: spin 0.8s linear infinite; }
+  @keyframes spin { from{transform:rotate(0deg)} to{transform:rotate(360deg)} }
+
+  /* ---- Tab 切换 ---- */
+  .tabs {
+    display: flex; gap: 4px; padding: 12px 16px 0;
+    overflow-x: auto;
+  }
+  .tab {
+    padding: 8px 20px;
+    border-radius: 20px;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--sub);
+    cursor: pointer;
+    white-space: nowrap;
+    font-size: 14px;
+    transition: all 0.2s;
+  }
+  .tab.active {
+    background: var(--blue);
+    color: white;
+    border-color: var(--blue);
+  }
+
+  /* ---- 排序栏 ---- */
+  .sort-bar {
+    margin: 8px 16px 0;
+    display: flex; gap: 6px; align-items: center;
+    font-size: 12px; color: var(--sub);
+  }
+  .sort-btn {
+    padding: 4px 12px; border-radius: 12px;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--sub);
+    cursor: pointer; font-size: 12px;
+    transition: all 0.2s;
+  }
+  .sort-btn.active { background: var(--blue); color: white; border-color: var(--blue); }
+
+  /* ---- 搜索栏 ---- */
+  .search-bar {
+    margin: 12px 16px;
+    display: flex; gap: 8px;
+  }
+  .search-bar input {
+    flex:1;
+    padding: 10px 16px;
+    border-radius: var(--radius);
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: var(--text);
+    font-size: 15px;
+    outline: none;
+  }
+  .search-bar input:focus { border-color: var(--blue); }
+  .search-bar button {
+    padding: 10px 20px;
+    border-radius: var(--radius);
+    border: none;
+    background: var(--blue);
+    color: white;
+    font-size: 15px;
+    cursor: pointer;
+  }
+  .search-bar button:hover { opacity:0.85; }
+
+  /* ---- 指数概览 ---- */
+  .index-row {
+    display: flex; gap: 8px; padding: 0 16px 12px;
+    overflow-x: auto;
+  }
+  .index-card {
+    min-width: 140px;
+    padding: 12px 16px;
+    border-radius: var(--radius);
+    background: var(--card);
+    border: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  .index-card .name { font-size:12px; color:var(--sub); margin-bottom:4px; }
+  .index-card .price { font-size:18px; font-weight:700; }
+  .index-card .change { font-size:13px; margin-top:2px; }
+
+  /* ---- 基金列表 ---- */
+  .fund-list { padding: 0 16px; display: flex; flex-direction: column; gap: 8px; }
+  .fund-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+  .fund-card:hover { background: var(--hover); }
+  .fund-card .row1 {
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .fund-card .name { font-size:16px; font-weight: 600; }
+  .fund-card .code { font-size:12px; color:var(--sub); }
+  .fund-card .row2 {
+    display: flex; justify-content: space-between; align-items: baseline;
+    margin-top: 10px;
+  }
+  .fund-card .nav { font-size: 20px; font-weight: 700; }
+  .fund-card .change { font-size: 15px; font-weight: 600; }
+  .fund-card .row3 {
+    display: flex; justify-content: space-between;
+    margin-top: 6px; font-size:12px; color:var(--sub);
+  }
+
+  /* ---- 空状态 ---- */
+  .empty {
+    text-align: center; padding: 60px 20px; color: var(--sub);
+  }
+  .empty .icon { font-size: 48px; margin-bottom: 12px; }
+
+  /* ---- 模态框 ---- */
+  .modal-overlay {
+    display: none;
+    position: fixed; top:0; left:0; right:0; bottom:0;
+    background: rgba(0,0,0,0.6);
+    z-index: 200;
+    align-items: center; justify-content: center;
+  }
+  .modal-overlay.show { display: flex; }
+  .modal {
+    background: var(--card);
+    border-radius: 16px;
+    padding: 24px;
+    max-width: 520px;
+    width: 92%;
+    max-height: 85vh;
+    overflow-y: auto;
+  }
+  .modal h3 { margin-bottom: 16px; padding-right: 30px; }
+  .modal .close {
+    float: right;
+    background: none; border: none;
+    color: var(--sub); font-size: 24px; cursor: pointer;
+    margin-top: -4px;
+  }
+
+  /* ---- 持仓股 ---- */
+  .stock-row {
+    display: flex; justify-content: space-between;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--border);
+    align-items: center;
+    gap: 8px;
+  }
+  .stock-row .sname { font-weight:600; font-size:14px; }
+  .stock-row .scode { font-size:11px; color:var(--sub); }
+  .stock-row .sratio { font-size:12px; color:var(--sub); min-width:45px; text-align:right; }
+  .stock-row .sprice { font-weight: 600; font-size:14px; }
+  .stock-row .sindustry { font-size:11px; color:var(--blue); padding:2px 6px; background:rgba(59,130,246,0.1); border-radius:4px; }
+  .stock-summary { margin-top:10px; font-size:12px; color:var(--sub); text-align:right; }
+
+  /* ---- Toast ---- */
+  .toast {
+    position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
+    background: var(--card);
+    border: 1px solid var(--border);
+    padding: 10px 20px;
+    border-radius: 20px;
+    font-size:14px;
+    z-index: 999;
+    animation: fadeIn 0.3s;
+  }
+  @keyframes fadeIn { from{opacity:0;transform:translateX(-50%) translateY(10px)} to{opacity:1;transform:translateX(-50%) translateY(0)} }
+
+  .green { color: var(--green); }
+  .red { color: var(--red); }
+
+  /* ---- 响应式 ---- */
+  @media (max-width: 480px) {
+    .fund-card .nav { font-size: 17px; }
+    .modal { padding: 16px; }
+    .stock-row { flex-wrap: wrap; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>📊 基估宝</h1>
+  <div class="header-actions">
+    <button class="btn-icon" id="refreshBtn" onclick="refreshData()" title="刷新数据">🔄</button>
+  </div>
+</header>
+
+<div class="tabs" id="tabs">
+  <button class="tab active" onclick="switchTab('watch')">🔭 自选</button>
+  <button class="tab" onclick="switchTab('search')">🔍 搜索</button>
+  <button class="tab" onclick="switchTab('index')">📈 指数</button>
+</div>
+
+<div class="sort-bar" id="sortBar">
+  <span>排序:</span>
+  <button class="sort-btn active" id="sortDefault" onclick="setSort('default')">默认</button>
+  <button class="sort-btn" id="sortGain" onclick="setSort('gain')">📈 涨幅优先</button>
+  <button class="sort-btn" id="sortLoss" onclick="setSort('loss')">📉 跌幅优先</button>
+</div>
+
+<div class="search-bar" id="searchBar" style="display:none;">
+  <input type="text" id="searchInput" placeholder="输入基金名称或代码..." onkeydown="if(event.key==='Enter')doSearch()">
+  <button onclick="doSearch()">搜索</button>
+</div>
+
+<div class="index-row" id="indexRow"></div>
+
+<div class="fund-list" id="fundList">
+  <div class="empty">
+    <div class="icon">📭</div>
+    <div>自选列表为空</div>
+    <div style="margin-top:8px">切换到"搜索"Tab添加基金</div>
+  </div>
+</div>
+
+<!-- 基金详情弹窗 -->
+<div class="modal-overlay" id="detailModal">
+  <div class="modal">
+    <button class="close" onclick="closeDetail()">&times;</button>
+    <h3 id="detailTitle"></h3>
+    <div id="detailContent"></div>
+  </div>
+</div>
+
+<script>
+// ============================================================
+// 全局状态
+// ============================================================
+let currentTab = 'watch';
+let currentSort = 'default';
+let watchlist = JSON.parse(localStorage.getItem('fund_watchlist') || '[]');
+let fundCache = JSON.parse(localStorage.getItem('fund_cache') || '{}');
+let lastValuationData = {}; // 缓存最近一次估值数据，供排序使用
+
+function save() {
+  localStorage.setItem('fund_watchlist', JSON.stringify(watchlist));
+  localStorage.setItem('fund_cache', JSON.stringify(fundCache));
+}
+
+// ============================================================
+// Script 注入加载（绕过 CORS）
+// ============================================================
+
+// JSONP 通用方法
+function jsonp(url, timeout=6000) {
+  return new Promise((resolve, reject) => {
+    const callback = 'cb_' + Date.now() + '_' + Math.random().toString(36).slice(2);
+    const script = document.createElement('script');
+    const timer = setTimeout(() => {
+      cleanup();
+      reject(new Error('请求超时'));
+    }, timeout);
+
+    function cleanup() {
+      clearTimeout(timer);
+      if (script.parentNode) script.parentNode.removeChild(script);
+      delete window[callback];
+    }
+
+    window[callback] = function(data) {
+      cleanup();
+      resolve(data);
+    };
+
+    script.src = url.replace('{callback}', callback);
+    script.onerror = () => { cleanup(); reject(new Error('加载失败')); };
+    document.head.appendChild(script);
+  });
+}
+
+// 通过 <script> 注入加载 pingzhongdata JS 文件，读取全局变量（无 CORS 限制）
+const PZ_KEYS = [
+  'fS_name', 'fS_code', 'stockCodes', 'stockCodesNew',
+  'syl_1n', 'syl_6y', 'syl_3y', 'syl_1y',
+  'Data_netWorthTrend', 'Data_ACWorthTrend',
+  'Data_fundSharesPositions', 'Data_assetAllocation'
+];
+
+function loadPingzhongdata(code, timeout=8000) {
+  return new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = `https://fund.eastmoney.com/pingzhongdata/${code}.js?v=${Date.now()}`;
+    script.async = true;
+
+    let done = false;
+    const timer = setTimeout(() => {
+      if (done) return;
+      done = true;
+      cleanup();
+      reject(new Error('pingzhongdata 加载超时'));
+    }, timeout);
+
+    function cleanup() {
+      clearTimeout(timer);
+      script.onload = null;
+      script.onerror = null;
+      if (script.parentNode) script.parentNode.removeChild(script);
+    }
+
+    script.onload = () => {
+      if (done) return;
+      done = true;
+
+      // 读取脚本设置的全局变量
+      const data = {};
+      for (const k of PZ_KEYS) {
+        if (typeof window[k] !== 'undefined') {
+          try {
+            data[k] = JSON.parse(JSON.stringify(window[k]));
+          } catch(e) {
+            data[k] = window[k];
+          }
+        }
+      }
+      cleanup();
+      resolve(data);
+    };
+
+    script.onerror = () => {
+      if (done) return;
+      done = true;
+      cleanup();
+      reject(new Error('pingzhongdata 加载失败'));
+    };
+
+    document.head.appendChild(script);
+  });
+}
+
+// 将毫秒时间戳转为本地日期字符串 YYYY-MM-DD（避免 UTC 时区偏移）
+function tsToDateStr(ts) {
+  const d = new Date(ts);
+  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+}
+function todayStr() {
+  return tsToDateStr(Date.now());
+}
+
+// 从 pingzhongdata 解析基金名+净值（兜底数据源）
+function parsePzData(pz) {
+  let name = pz.fS_name || '';
+  let nav = null, nav_date = '', nav_change_pct = null;
+
+  const trend = pz.Data_netWorthTrend;
+  if (Array.isArray(trend) && trend.length >= 2) {
+    const latest = trend[trend.length - 1];
+    const prev = trend[trend.length - 2];
+    if (latest && latest.x) nav_date = tsToDateStr(latest.x);
+    if (latest && latest.y != null) nav = parseFloat(latest.y);
+    if (nav && prev && prev.y && parseFloat(prev.y) > 0) {
+      nav_change_pct = ((nav - parseFloat(prev.y)) / parseFloat(prev.y)) * 100;
+    }
+  } else if (Array.isArray(trend) && trend.length === 1) {
+    const latest = trend[0];
+    if (latest && latest.x) nav_date = tsToDateStr(latest.x);
+    if (latest && latest.y != null) nav = parseFloat(latest.y);
+  }
+
+  return { name, nav, nav_date, nav_change_pct };
+}
+
+// ============================================================
+// 数据获取
+// ============================================================
+
+// 搜索基金（东方财富 JSONP）
+async function searchFunds(keyword) {
+  try {
+    const data = await jsonp(
+      `https://fundsuggest.eastmoney.com/FundSearch/api/FundSearchAPI.ashx?m=1&key=${encodeURIComponent(keyword)}&callback={callback}&_=${Date.now()}`
+    );
+    if (data && data.Datas) {
+      return data.Datas.filter(f => f.CODE && f.NAME).map(f => ({
+        code: f.CODE,
+        name: f.NAME.replace(/<[^>]+>/g, ''),
+        type: f.CATEGORYDESC || '',
+      }));
+    }
+  } catch(e) { console.error('搜索失败:', e); }
+  return [];
+}
+
+// 获取基金估值（天天基金）- 可能因 CORS 失败，失败时不影响
+async function getValuations(codes) {
+  if (!codes.length) return {};
+  const result = {};
+  for (let i = 0; i < codes.length; i += 50) {
+    const chunk = codes.slice(i, i + 50);
+    try {
+      const resp = await fetch(
+        `https://fundcomapi.tiantianfunds.com/mm/newCore/FundValuationLast?FCODES=${chunk.join(',')}&FIELDS=FCODE,SHORTNAME,GZ,GZZZL,GZTIME,DWJZ,JZRQ,ZZL`
+      );
+      const data = await resp.json();
+      // 天天基金新 API 返回格式: { data: [...], success: true }
+      const items = data.data || data.Data || [];
+      if (Array.isArray(items)) {
+        for (const item of items) {
+          // 兼容两种格式：数组格式 [CODE, NAME, ...] 或对象格式 {FCODE, SHORTNAME, ...}
+          let code, name, estimate_nav, estimate_change_pct, estimate_time, nav, nav_date, nav_change_pct;
+          if (Array.isArray(item)) {
+            code = String(item[0] || '').trim();
+            name = String(item[1] || '').trim();
+            estimate_nav = item[2] ? parseFloat(item[2]) : null;
+            estimate_change_pct = item[3] != null ? parseFloat(item[3]) : null;
+            estimate_time = String(item[4] || '').trim();
+            nav = item[5] ? parseFloat(item[5]) : null;
+            nav_date = String(item[6] || '').trim();
+            nav_change_pct = item[7] != null ? parseFloat(item[7]) : null;
+          } else {
+            code = String(item.FCODE || '').trim();
+            name = String(item.SHORTNAME || '').trim();
+            estimate_nav = item.GZ ? parseFloat(item.GZ) : null;
+            estimate_change_pct = item.GZZZL != null ? parseFloat(item.GZZZL) : null;
+            estimate_time = item.GZTIME ? String(item.GZTIME).trim() : '';
+            nav = item.DWJZ ? parseFloat(item.DWJZ) : (item.NAV ? parseFloat(item.NAV) : null);
+            nav_date = String(item.JZRQ || item.PDATE || '').trim();
+            nav_change_pct = item.ZZL != null ? parseFloat(item.ZZL) : null;
+          }
+          if (code) {
+            result[code] = { code, name, estimate_nav, estimate_change_pct, estimate_time, nav, nav_date, nav_change_pct };
+          }
+        }
+      }
+    } catch(e) {
+      // CORS 或网络错误，静默失败 —— 稍后用 pingzhongdata 兜底
+      console.warn('天天基金 API 不可用 (可能被 CORS 拦截)，将使用兜底数据:', e.message);
+    }
+  }
+  return result;
+}
+
+// 获取基金重仓股（东方财富移动端 API，有 CORS 支持）
+async function getHoldings(code) {
+  try {
+    const resp = await fetch(
+      `https://fundmobapi.eastmoney.com/FundMNewApi/FundMNInverstPosition?FCODE=${code}&deviceid=Wap&plat=WAP&product=EFund&version=2.0.0`
+    );
+    const data = await resp.json();
+    if (data.Success && data.Datas && data.Datas.fundStocks) {
+      const stocks = data.Datas.fundStocks.slice(0, 10);
+      const codes = stocks.map(s => s.GPDM || '').filter(Boolean);
+
+      // 获取实时行情
+      let quotes = {};
+      if (codes.length) {
+        const tcCodes = codes.map(c => c.startsWith('6') ? 'sh'+c : 'sz'+c);
+        try {
+          const resp2 = await fetch(`https://qt.gtimg.cn/q=${tcCodes.join(',')}`);
+          const text2 = await resp2.text();
+          for (const line of text2.split('\n')) {
+            if (!line.includes('=')) continue;
+            const [k, v] = line.split('=');
+            const raw = k.replace('v_', '');
+            const fields = (v||'').replace(/"/g,'').replace(/;/g,'').split('~');
+            if (fields.length < 40) continue;
+            // 反向映射回原始代码
+            let origCode = raw;
+            if (raw.startsWith('sh')) origCode = raw.slice(2);
+            else if (raw.startsWith('sz')) origCode = raw.slice(2);
+            quotes[origCode] = { name: fields[1], price: parseFloat(fields[3])||0, change_pct: parseFloat(fields[32])||0 };
+          }
+        } catch(e) {}
+      }
+
+      return stocks.map(s => {
+        const sc = String(s.GPDM || '').trim();
+        const q = quotes[sc] || {};
+        return {
+          code: sc,
+          name: String(s.GPJC || q.name || sc).trim(),
+          ratio: parseFloat(s.JZBL) || 0,
+          change_type: String(s.PCTNVCHGTYPE || '').trim(),
+          industry: String(s.INDEXNAME || '').trim(),
+          price: q.price || 0,
+          change_pct: q.change_pct || 0,
+        };
+      });
+    }
+  } catch(e) { console.error('重仓股获取失败:', e); }
+  return [];
+}
+
+// 获取大盘指数（腾讯财经，有 CORS 支持）
+async function getIndexData() {
+  const codes = { 'sh000001':'上证指数','sz399001':'深证成指','sz399006':'创业板指','sh000688':'科创50','sh000300':'沪深300' };
+  try {
+    const resp = await fetch(`https://qt.gtimg.cn/q=${Object.keys(codes).join(',')}`);
+    const text = await resp.text();
+    const result = {};
+    for (const line of text.split('\n')) {
+      if (!line.includes('=')) continue;
+      const [,data] = line.split('=');
+      const fields = (data || '').replace(/"/g, '').replace(/;/g, '').split('~');
+      if (fields.length < 40) continue;
+      const rawCode = line.split('=')[0].replace('v_', '');
+      const name = codes[rawCode];
+      if (name) {
+        result[name] = {
+          price: parseFloat(fields[3]) || 0,
+          change_pct: parseFloat(fields[32]) || 0,
+          change_val: parseFloat(fields[31]) || 0,
+        };
+      }
+    }
+    return result;
+  } catch(e) { console.error('指数获取失败:', e); return {}; }
+}
+
+// ============================================================
+// Tab 切换
+// ============================================================
+function switchTab(tab) {
+  currentTab = tab;
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  event.target.classList.add('active');
+  document.getElementById('searchBar').style.display = tab === 'search' ? 'flex' : 'none';
+  document.getElementById('sortBar').style.display = tab === 'watch' ? 'flex' : 'none';
+  if (tab === 'watch') renderWatch();
+  else if (tab === 'search') {
+    document.getElementById('indexRow').style.display = 'none';
+    document.getElementById('fundList').innerHTML = '<div class="empty"><div class="icon">🔍</div><div>输入关键词搜索基金</div></div>';
+  }
+  else if (tab === 'index') renderIndex();
+}
+
+// ============================================================
+// 排序
+// ============================================================
+function setSort(sort) {
+  currentSort = sort;
+  document.querySelectorAll('.sort-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById(sort === 'default' ? 'sortDefault' : sort === 'gain' ? 'sortGain' : 'sortLoss').classList.add('active');
+  renderWatch();
+}
+
+// ============================================================
+// 刷新
+// ============================================================
+async function refreshData() {
+  const btn = document.getElementById('refreshBtn');
+  btn.classList.add('refreshing');
+  try {
+    if (currentTab === 'watch') await renderWatch();
+    else if (currentTab === 'index') await renderIndex();
+  } finally {
+    setTimeout(() => btn.classList.remove('refreshing'), 500);
+  }
+}
+
+// ============================================================
+// 渲染指数
+// ============================================================
+async function renderIndex() {
+  const list = document.getElementById('fundList');
+  list.innerHTML = '<div class="empty"><div class="icon">⏳</div><div>加载中...</div></div>';
+  document.getElementById('sortBar').style.display = 'none';
+
+  const data = await getIndexData();
+  const names = ['上证指数','深证成指','创业板指','科创50','沪深300'];
+  const row = document.getElementById('indexRow');
+  row.innerHTML = names.map(n => {
+    const d = data[n];
+    if (!d) return '';
+    const cls = d.change_pct >= 0 ? 'red' : 'green';
+    const sign = d.change_pct >= 0 ? '+' : '';
+    return `<div class="index-card">
+      <div class="name">${n}</div>
+      <div class="price">${d.price.toFixed(2)}</div>
+      <div class="change ${cls}">${sign}${d.change_pct.toFixed(2)}%</div>
+    </div>`;
+  }).join('');
+  row.style.display = 'flex';
+  list.innerHTML = '<div style="padding:16px;color:var(--sub);text-align:center;">以上为最新指数行情（腾讯财经）</div>';
+}
+
+// ============================================================
+// 渲染自选列表
+// ============================================================
+async function renderWatch() {
+  const list = document.getElementById('fundList');
+  const idxRow = document.getElementById('indexRow');
+  idxRow.style.display = 'flex';
+
+  // 先渲染指数
+  getIndexData().then(data => {
+    const names = ['上证指数','深证成指','创业板指','科创50','沪深300'];
+    idxRow.innerHTML = names.map(n => {
+      const d = data[n];
+      if (!d) return '';
+      const cls = d.change_pct >= 0 ? 'red' : 'green';
+      const sign = d.change_pct >= 0 ? '+' : '';
+      return `<div class="index-card">
+        <div class="name">${n}</div>
+        <div class="price">${d.price.toFixed(2)}</div>
+        <div class="change ${cls}">${sign}${d.change_pct.toFixed(2)}%</div>
+      </div>`;
+    }).join('');
+  });
+
+  if (!watchlist.length) {
+    list.innerHTML = '<div class="empty"><div class="icon">📭</div><div>自选列表为空</div><div style="margin-top:8px">切换到"搜索"Tab添加基金</div></div>';
+    return;
+  }
+
+  list.innerHTML = '<div class="empty"><div class="icon">⏳</div><div>加载中...</div></div>';
+
+  // 并行获取：天天基金估值 + pingzhongdata 兜底
+  const valuations = await getValuations(watchlist);
+
+  // 对天天基金没数据的，用 pingzhongdata 兜底
+  const needFallback = watchlist.filter(c => !valuations[c] || !valuations[c].nav);
+  if (needFallback.length) {
+    const pzResults = await Promise.allSettled(
+      needFallback.map(code => loadPingzhongdata(code).catch(() => null))
+    );
+    needFallback.forEach((code, i) => {
+      const pz = pzResults[i].status === 'fulfilled' ? pzResults[i].value : null;
+      if (pz) {
+        const parsed = parsePzData(pz);
+        if (parsed.name || parsed.nav) {
+          if (!valuations[code]) {
+            valuations[code] = {
+              code,
+              name: parsed.name,
+              nav: parsed.nav,
+              nav_date: parsed.nav_date,
+              nav_change_pct: parsed.nav_change_pct,
+              estimate_nav: null,
+              estimate_change_pct: null,
+              estimate_time: '',
+            };
+          } else {
+            if (!valuations[code].name && parsed.name) valuations[code].name = parsed.name;
+            if (!valuations[code].nav && parsed.nav) valuations[code].nav = parsed.nav;
+            if (!valuations[code].nav_date && parsed.nav_date) valuations[code].nav_date = parsed.nav_date;
+          }
+        }
+      }
+      // 更新缓存
+      if (valuations[code]) {
+        fundCache[code] = { name: valuations[code].name || '', updated: Date.now() };
+      }
+    });
+    save();
+  }
+
+  lastValuationData = valuations;
+
+  // 构建卡片数据并排序
+  let cards = watchlist.map(code => {
+    const v = valuations[code];
+    const cached = fundCache[code];
+    const name = (v && v.name) || (cached && cached.name) || code;
+    // 使用估算涨跌（实时）或最新涨跌来确定排序值
+    const sortChange = v ? (v.estimate_change_pct != null ? v.estimate_change_pct : v.nav_change_pct) : null;
+    return { code, v, name, sortChange };
+  });
+
+  // 排序
+  if (currentSort === 'gain') {
+    cards.sort((a, b) => (b.sortChange ?? -Infinity) - (a.sortChange ?? -Infinity));
+  } else if (currentSort === 'loss') {
+    cards.sort((a, b) => (a.sortChange ?? Infinity) - (b.sortChange ?? Infinity));
+  }
+
+  list.innerHTML = cards.map(({ code, v, name }) => {
+    if (!v || (!v.nav && !v.estimate_nav)) {
+      return `<div class="fund-card" onclick="showDetail('${code}')">
+        <div class="row1"><div><span class="name">${name}</span><span class="code" style="margin-left:8px">${code}</span></div></div>
+        <div class="row2"><span class="nav" style="color:var(--sub)">暂无数据</span></div>
+      </div>`;
+    }
+
+    const nav = v.nav ? v.nav.toFixed(4) : '—';
+    const navChange = v.nav_change_pct;
+    const ncCls = navChange >= 0 ? 'red' : 'green';
+    const ncSign = navChange >= 0 ? '+' : '';
+
+    const estNav = v.estimate_nav ? v.estimate_nav.toFixed(4) : null;
+    const estChange = v.estimate_change_pct;
+    const ecCls = estChange >= 0 ? 'red' : 'green';
+    const ecSign = estChange >= 0 ? '+' : '';
+
+    const hasEstimate = v.estimate_time && v.estimate_time.slice(0, 10) === todayStr();
+    const status = hasEstimate ? '🟢 实时' : '⚫ 净值';
+
+    return `<div class="fund-card" onclick="showDetail('${code}')">
+      <div class="row1">
+        <div><span class="name">${name}</span><span class="code" style="margin-left:8px">${code}</span></div>
+        <span style="font-size:11px;color:var(--sub)">${status}</span>
+      </div>
+      <div class="row2">
+        <div>
+          <div style="font-size:11px;color:var(--sub);margin-bottom:2px">${estNav ? '估算净值' : '最新净值'}</div>
+          <span class="nav">${estNav || nav}</span>
+          ${estChange != null ? `<span class="change ${ecCls}" style="margin-left:8px">${ecSign}${estChange.toFixed(2)}%</span>` : ''}
+        </div>
+        <div style="text-align:right">
+          <div style="font-size:11px;color:var(--sub);margin-bottom:2px">最新净值</div>
+          <span style="font-size:16px;font-weight:600">${nav}</span>
+          ${navChange != null ? `<span class="change ${ncCls}" style="margin-left:6px;font-size:13px">${ncSign}${navChange.toFixed(2)}%</span>` : ''}
+        </div>
+      </div>
+      ${v.nav_date ? `<div class="row3"><span>净值日期</span><span>${v.nav_date}</span></div>` : ''}
+    </div>`;
+  }).join('');
+}
+
+// ============================================================
+// 搜索
+// ============================================================
+async function doSearch() {
+  const kw = document.getElementById('searchInput').value.trim();
+  if (!kw) return;
+
+  const list = document.getElementById('fundList');
+  list.innerHTML = '<div class="empty"><div class="icon">⏳</div><div>搜索中...</div></div>';
+  document.getElementById('indexRow').style.display = 'none';
+  document.getElementById('sortBar').style.display = 'none';
+
+  const results = await searchFunds(kw);
+  if (!results.length) {
+    list.innerHTML = '<div class="empty"><div class="icon">😕</div><div>未找到匹配的基金</div></div>';
+    return;
+  }
+
+  list.innerHTML = results.map(f => {
+    const inList = watchlist.includes(f.code);
+    return `<div class="fund-card" style="display:flex;justify-content:space-between;align-items:center;">
+      <div style="cursor:pointer;flex:1" onclick="showDetail('${f.code}')">
+        <div class="name">${f.name}</div>
+        <div style="font-size:12px;color:var(--sub)">${f.code} · ${f.type}</div>
+      </div>
+      <button onclick="event.stopPropagation();${inList ? `removeFund('${f.code}')` : `addFund('${f.code}','${f.name.replace(/'/g,"\\'")}')`}"
+        style="padding:6px 16px;border-radius:20px;border:1px solid var(--border);
+        background:${inList ? 'var(--card)' : 'var(--blue)'};color:${inList ? 'var(--sub)' : 'white'};cursor:pointer;font-size:13px;">
+        ${inList ? '已添加' : '+ 添加'}
+      </button>
+    </div>`;
+  }).join('');
+}
+
+// ============================================================
+// 添加/删除基金
+// ============================================================
+function addFund(code, name) {
+  if (!watchlist.includes(code)) {
+    watchlist.push(code);
+    fundCache[code] = { name, updated: Date.now() };
+    save();
+    toast(`已添加 ${name || code}`);
+    switchTab('watch');
+  }
+}
+function removeFund(code) {
+  watchlist = watchlist.filter(c => c !== code);
+  save();
+  toast(`已移除 ${code}`);
+  doSearch();
+}
+
+// ============================================================
+// 基金详情弹窗
+// ============================================================
+async function showDetail(code) {
+  const modal = document.getElementById('detailModal');
+  modal.classList.add('show');
+  document.getElementById('detailTitle').textContent = `加载中... ${code}`;
+  document.getElementById('detailContent').innerHTML = '<div style="text-align:center;padding:40px;color:var(--sub)">⏳ 加载中...</div>';
+
+  // 并行获取：估值、持仓、pingzhongdata
+  const [valuations, holdings, pzRaw] = await Promise.all([
+    getValuations([code]),
+    getHoldings(code),
+    loadPingzhongdata(code).catch(() => null),
+  ]);
+
+  let v = valuations[code];
+  const fallback = pzRaw ? parsePzData(pzRaw) : { name: '', nav: null, nav_date: '', nav_change_pct: null };
+
+  // 兜底
+  if ((!v || !v.nav) && fallback.nav) {
+    v = {
+      code,
+      name: fallback.name,
+      nav: fallback.nav,
+      nav_date: fallback.nav_date,
+      nav_change_pct: fallback.nav_change_pct,
+      estimate_nav: null,
+      estimate_change_pct: null,
+      estimate_time: '',
+    };
+  }
+  const titleName = v?.name || fallback.name || fundCache[code]?.name || code;
+  document.getElementById('detailTitle').textContent = `${titleName} (${code})`;
+
+  let html = '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:16px;">';
+
+  if (v) {
+    html += `<div style="background:var(--bg);padding:12px;border-radius:8px;">
+      <div style="font-size:11px;color:var(--sub)">最新净值</div>
+      <div style="font-size:22px;font-weight:700">${v.nav ? v.nav.toFixed(4) : '—'}</div>
+      <div style="font-size:12px;color:var(--sub)">${v.nav_date || ''}</div>
+    </div>`;
+    if (v.nav_change_pct != null) {
+      const cls = v.nav_change_pct >= 0 ? 'red' : 'green';
+      const sign = v.nav_change_pct >= 0 ? '+' : '';
+      html += `<div style="background:var(--bg);padding:12px;border-radius:8px;">
+        <div style="font-size:11px;color:var(--sub)">最新涨跌</div>
+        <div style="font-size:22px;font-weight:700" class="${cls}">${sign}${v.nav_change_pct.toFixed(2)}%</div>
+      </div>`;
+    }
+    if (v.estimate_nav != null) {
+      html += `<div style="background:var(--bg);padding:12px;border-radius:8px;">
+        <div style="font-size:11px;color:var(--sub)">估算净值</div>
+        <div style="font-size:22px;font-weight:700">${v.estimate_nav.toFixed(4)}</div>
+        <div style="font-size:12px;color:var(--sub)">${v.estimate_time || ''}</div>
+      </div>`;
+    }
+    if (v.estimate_change_pct != null) {
+      const cls = v.estimate_change_pct >= 0 ? 'red' : 'green';
+      const sign = v.estimate_change_pct >= 0 ? '+' : '';
+      html += `<div style="background:var(--bg);padding:12px;border-radius:8px;">
+        <div style="font-size:11px;color:var(--sub)">估算涨跌</div>
+        <div style="font-size:22px;font-weight:700" class="${cls}">${sign}${v.estimate_change_pct.toFixed(2)}%</div>
+      </div>`;
+    }
+  }
+  html += '</div>';
+
+  // 持仓股（带占比和行业）
+  if (holdings.length > 0) {
+    const totalRatio = holdings.reduce((sum, h) => sum + (h.ratio || 0), 0);
+    html += '<h4 style="margin-bottom:12px;color:var(--sub)">📦 前十大重仓股</h4>';
+    html += holdings.map(h => {
+      const cls = h.change_pct >= 0 ? 'red' : 'green';
+      const sign = h.change_pct >= 0 ? '+' : '';
+      return `<div class="stock-row">
+        <div style="flex:1;min-width:0">
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            <span class="sname">${h.name}</span>
+            <span class="scode">${h.code}</span>
+            ${h.industry ? `<span class="sindustry">${h.industry}</span>` : ''}
+          </div>
+          ${h.change_type ? `<div style="font-size:11px;color:var(--sub);margin-top:2px">${h.change_type} ${h.ratio > 0 ? h.ratio.toFixed(2)+'%' : ''}</div>` : ''}
+        </div>
+        <div style="text-align:right;flex-shrink:0">
+          <span class="sratio">${h.ratio > 0 ? h.ratio.toFixed(2)+'%' : ''}</span>
+          <span class="sprice" style="margin-left:8px">${h.price > 0 ? h.price.toFixed(2) : '—'}</span>
+          <span class="${cls}" style="margin-left:6px;font-size:13px">${sign}${h.change_pct.toFixed(2)}%</span>
+        </div>
+      </div>`;
+    }).join('');
+    if (totalRatio > 0) {
+      html += `<div class="stock-summary">持仓合计: ${totalRatio.toFixed(2)}%</div>`;
+    }
+  } else {
+    html += '<div style="text-align:center;padding:20px;color:var(--sub)">暂无重仓股数据</div>';
+  }
+
+  document.getElementById('detailContent').innerHTML = html;
+}
+
+function closeDetail() {
+  document.getElementById('detailModal').classList.remove('show');
+}
+
+// ============================================================
+// Toast
+// ============================================================
+function toast(msg) {
+  const t = document.createElement('div');
+  t.className = 'toast';
+  t.textContent = msg;
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), 2000);
+}
+
+// ============================================================
+// 初始化
+// ============================================================
+renderWatch();
+
+// 点击弹窗外部关闭
+document.getElementById('detailModal').addEventListener('click', function(e) {
+  if (e.target === this) closeDetail();
+});
+</script>
+</body>
+</html>

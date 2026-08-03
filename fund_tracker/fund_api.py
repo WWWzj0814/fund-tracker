@@ -226,36 +226,38 @@ class FundAPI:
         主数据源: FundMNInverstPosition（东方财富移动端 API）
         兜底: pingzhongdata.js
         """
-        # 主数据源：FundMNInverstPosition（含占比、行业）
+        # 主数据源：FundMNInverstPosition（含占比、行业），最多重试3次
         url = (f"https://fundmobapi.eastmoney.com/FundMNewApi/FundMNInverstPosition"
                f"?FCODE={fund_code}&deviceid=Wap&plat=WAP&product=EFund&version=2.0.0")
-        try:
-            resp = http_get(url, headers=MOBILE_HEADERS, timeout=5)
-            data = resp.json()
-            if data.get("Success") and data.get("Datas") and data["Datas"].get("fundStocks"):
-                stocks = data["Datas"]["fundStocks"]
-                if stocks:
-                    stock_codes = [str(s.get("GPDM", "")).strip() for s in stocks[:10]]
-                    quotes = FundAPI.get_stock_quotes(stock_codes)
+        for attempt in range(3):
+            try:
+                resp = http_get(url, headers=MOBILE_HEADERS, timeout=5 + attempt * 3)
+                data = resp.json()
+                if data.get("Success") and data.get("Datas") and data["Datas"].get("fundStocks"):
+                    stocks = data["Datas"]["fundStocks"]
+                    if stocks:
+                        stock_codes = [str(s.get("GPDM", "")).strip() for s in stocks[:10]]
+                        quotes = FundAPI.get_stock_quotes(stock_codes)
 
-                    holdings = []
-                    for s in stocks[:10]:
-                        sc = str(s.get("GPDM", "")).strip()
-                        q = quotes.get(sc, {})
-                        try:
-                            ratio = float(str(s.get("JZBL", "")).strip())
-                        except (ValueError, TypeError):
-                            ratio = 0.0
-                        holdings.append({
-                            "stock_code": sc,
-                            "stock_name": str(s.get("GPJC", "")).strip() or q.get("name", sc),
-                            "ratio": ratio,
-                            "change_type": str(s.get("PCTNVCHGTYPE", "")).strip(),
-                            "industry": str(s.get("INDEXNAME", "")).strip(),
-                        })
-                    return holdings
-        except Exception:
-            pass
+                        holdings = []
+                        for s in stocks[:10]:
+                            sc = str(s.get("GPDM", "")).strip()
+                            q = quotes.get(sc, {})
+                            try:
+                                ratio = float(str(s.get("JZBL", "")).strip())
+                            except (ValueError, TypeError):
+                                ratio = 0.0
+                            holdings.append({
+                                "stock_code": sc,
+                                "stock_name": str(s.get("GPJC", "")).strip() or q.get("name", sc),
+                                "ratio": ratio,
+                                "change_type": str(s.get("PCTNVCHGTYPE", "")).strip(),
+                                "industry": str(s.get("INDEXNAME", "")).strip(),
+                            })
+                        return holdings
+            except Exception:
+                if attempt < 2:
+                    time.sleep(1)  # 重试前等1秒
 
         # 兜底：pingzhongdata.js（只有代码，无占比）
         try:
